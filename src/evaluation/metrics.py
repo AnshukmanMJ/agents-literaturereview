@@ -46,9 +46,9 @@ def citation_coverage(
 
 def estimate_token_cost(input_tokens: int, output_tokens: int, model: str) -> float:
     pricing = {
-        "claude-opus-4-7": (0.015, 0.075),
-        "claude-sonnet-4-6": (0.003, 0.015),
-        "claude-haiku-4-5-20251001": (0.00025, 0.00125),
+        "nvidia/llama-3.3-nemotron-super-49b-v1.5": (0.004, 0.012),
+        "nvidia/nemotron-3-nano-30b-a3b": (0.0002, 0.0006),
+        "nvidia/nemotron-3-nano-30b-a3b:free": (0.0, 0.0),
     }
-    in_price, out_price = pricing.get(model, (0.003, 0.015))
+    in_price, out_price = pricing.get(model, (0.004, 0.012))
     return (input_tokens / 1_000_000) * in_price + (output_tokens / 1_000_000) * out_price

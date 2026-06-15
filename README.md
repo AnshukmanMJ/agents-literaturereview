@@ -6,7 +6,7 @@
 ![LangGraph](https://img.shields.io/badge/LangGraph-0.2+-1C3A5E?style=flat)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=flat&logo=fastapi&logoColor=white)
 ![Next.js](https://img.shields.io/badge/Next.js-14-black?style=flat&logo=next.js&logoColor=white)
-![Anthropic](https://img.shields.io/badge/Claude-Anthropic-D97757?style=flat)
+![OpenRouter](https://img.shields.io/badge/OpenRouter-Nemotron-6D28D9?style=flat)
 ![License](https://img.shields.io/badge/license-MIT-green?style=flat)
 
 ---
@@ -25,7 +25,7 @@ The system answers the question: *"How do you build an agent that reads 50 paper
 |---|---|
 | **Plan-and-Execute** | `DecomposerAgent` converts the research question into 4–6 orthogonal sub-queries before any retrieval begins — no retrieval without a plan |
 | **RAG over External APIs** | `RetrieverAgent` hits ArXiv and PubMed REST APIs, embeds abstracts via `text-embedding-3-small`, stores in pgvector, and re-ranks by cosine similarity before passing to extractors |
-| **Structured Claim Extraction** | `ExtractorAgent` parses each paper into `PaperClaim` triples: `(subject, predicate, object, confidence, source_section)` — structured output via Claude tool use |
+| **Structured Claim Extraction** | `ExtractorAgent` parses each paper into `PaperClaim` triples: `(subject, predicate, object, confidence, source_section)` — structured JSON output |
 | **Conflict Detection** | `ConflictDetectorAgent` compares claims pairwise across papers; flags contradictions by type (methodology, scope, temporal) with a credibility-weighted confidence score |
 | **Citation Graph Traversal** | Retrieved papers' reference lists are fetched and filtered by relevance score — surfaces foundational work the original query wouldn't find |
 | **Consensus Scoring** | Each claim gets a `consensus_meter`: `strong` / `contested` / `emerging` — weighted by journal impact × citation count × recency decay |
@@ -93,7 +93,7 @@ Research Question
 - **Plan-and-Execute Decomposition** — research question → orthogonal sub-queries before any retrieval
 - **Dual-Source Retrieval** — ArXiv (CS/ML/Physics) and PubMed (biomedical) with semantic re-ranking
 - **Citation Graph Traversal** — multi-hop reference fetching to surface foundational papers
-- **Structured Claim Extraction** — `(subject, predicate, object, confidence)` triples via Claude tool use
+- **Structured Claim Extraction** — `(subject, predicate, object, confidence)` triples via structured JSON output
 - **Typed Conflict Detection** — methodology / scope / temporal conflict classification with credibility weighting
 - **Consensus Meter** — per-claim consensus score: `strong` / `contested` / `emerging`
 - **Research Gap Detection** — explicit identification of sub-queries with thin or zero coverage
@@ -102,6 +102,7 @@ Research Question
 - **Dual-Layer Memory** — in-context distillation + pgvector long-term persistence keyed by `(query_hash, run_id)`
 - **Redis Paper Cache** — SHA256-keyed cache with 24h TTL to avoid redundant API calls
 - **FastAPI Async Job Queue** — non-blocking `POST /review/run` → poll `GET /review/{job_id}`
+- **Session-Based Paper Chat** — upload PDFs or fetch ArXiv papers into persistent sessions; chat across visits
 - **Next.js Review UI** — structured review display with conflict highlights, consensus badges, and citations table
 - **LLM-as-Judge Evaluation** — five-dimension scoring suite with JSON benchmark cases
 
@@ -112,7 +113,7 @@ Research Question
 | Layer | Technology |
 |---|---|
 | Agent Framework | LangGraph 0.2+ (`StateGraph`, conditional edges, async nodes) |
-| LLM Provider | Anthropic Claude (`claude-opus-4-8` / `claude-haiku-4-5-20251001`) |
+| LLM Provider | OpenRouter — Nemotron (`nvidia/llama-3.3-nemotron-super-49b-v1.5`, `nvidia/nemotron-3-nano-30b-a3b`) |
 | Embeddings | `text-embedding-3-small` (OpenAI) via `langchain-openai` |
 | ArXiv Retrieval | `arxiv` Python SDK + REST API |
 | PubMed Retrieval | NCBI E-utilities REST API (Entrez) |
@@ -154,15 +155,19 @@ lit_review_agent/
 │   │   ├── papers_with_code.py       # Reproducibility flag fetcher
 │   │   └── vector_store.py           # pgvector read/write helpers
 │   ├── rag/
-│   │   ├── embedder.py               # text-embedding-3-small wrapper
+│   │   ├── embedder.py               # Embedding wrapper
 │   │   ├── retriever.py              # Cosine similarity re-ranking over pgvector
 │   │   └── indexer.py                # Paper ingestion + chunk storage
 │   ├── memory/
 │   │   ├── short_term.py             # In-context distillation at message cap
 │   │   └── long_term.py              # pgvector persistence layer
+│   ├── session/
+│   │   ├── store.py                  # File-based session persistence
+│   │   └── chat.py                   # Q&A over session papers
 │   ├── api/
 │   │   ├── main.py                   # FastAPI app
 │   │   ├── routes/review.py          # POST /review/run, GET /review/{job_id}
+│   │   ├── routes/sessions.py        # Session CRUD + upload + chat
 │   │   └── schemas.py                # Pydantic v2 request/response models
 │   └── evaluation/
 │       ├── judge.py                  # LLM-as-judge scorer
@@ -193,14 +198,14 @@ lit_review_agent/
 - Python 3.11+
 - Node.js 18+
 - Docker (for PostgreSQL + Redis)
-- [Anthropic API key](https://console.anthropic.com) (Claude models)
+- [OpenRouter API key](https://openrouter.ai) (LLM inference via Nemotron)
 - OpenAI API key (embeddings only — `text-embedding-3-small`)
 
 ### 1 — Clone and install
 
 ```bash
-git clone https://github.com/<your-handle>/lit-review-agent.git
-cd lit-review-agent
+git clone https://github.com/<your-handle>/agents-literaturereview.git
+cd agents-literaturereview
 
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
@@ -210,7 +215,7 @@ pip install -e ".[dev]"
 
 ```bash
 cp .env.example .env
-# Edit .env — add ANTHROPIC_API_KEY and OPENAI_API_KEY
+# Edit .env — set OPENROUTER_API_KEY
 ```
 
 ### 3 — Start infrastructure
@@ -267,7 +272,17 @@ Returns `202 Accepted` with a `job_id`.
 GET /review/{job_id}
 ```
 
-Returns `status` (`running` | `completed` | `failed`) and, when complete, the full structured review, conflict report, and citations.
+### Session API
+
+```http
+POST /session                          # create session
+GET  /session                          # list sessions
+GET  /session/{id}                     # session detail + chat history
+POST /session/{id}/upload/pdf          # upload PDF files
+POST /session/{id}/upload/query        # search ArXiv and add papers
+POST /session/{id}/chat                # ask a question about session papers
+DELETE /session/{id}                   # delete session
+```
 
 ---
 
@@ -275,56 +290,29 @@ Returns `status` (`running` | `completed` | `failed`) and, when complete, the fu
 
 ```python
 class ReviewAgentState(TypedDict):
-    # Inputs
     query: str
-    domain: str                          # e.g. "cs.CL", "q-bio", "medicine"
+    domain: str
     max_papers: int
-    retrieval_sources: list[str]         # ["arxiv", "pubmed"]
+    retrieval_sources: list[str]
     enable_citation_traversal: bool
-
-    # Plan
-    sub_queries: list[str]               # Set by DecomposerAgent
+    sub_queries: list[str]
     supervisor_turns: int
     agent_turns: dict[str, int]
     status: Literal["running", "completed", "failed", "max_turns_exceeded"]
-
-    # Retrieval
-    retrieved_papers: list[Paper]        # Append-only
-    paper_embeddings: dict[str, list[float]]  # paper_id → embedding vector
-
-    # Extraction
-    extracted_claims: list[PaperClaim]   # Append-only
-    credibility_scores: dict[str, float] # paper_id → score
-
-    # Conflict analysis
+    retrieved_papers: list[Paper]        # append-only
+    paper_embeddings: dict[str, list[float]]
+    extracted_claims: list[PaperClaim]   # append-only
+    credibility_scores: dict[str, float]
     conflicts: list[ConflictReport]
-    consensus_scores: dict[str, ConsensusLevel]  # claim_key → strong/contested/emerging
+    consensus_scores: dict[str, ConsensusLevel]
     research_gaps: list[str]
-
-    # Guardrails
     guardrail_failures: int
     last_guardrail_result: GuardrailResult | None
-
-    # Output
-    messages: list[BaseMessage]          # Distilled at SHORT_TERM_MESSAGE_CAP
+    messages: list[BaseMessage]
     final_review: str | None
     citations: list[Citation]
     run_metadata: RunMetadata
 ```
-
----
-
-## Agent Registry
-
-| Agent | Trigger | Tools | Model | Output |
-|---|---|---|---|---|
-| `decomposer` | Always first | None (structured output) | Opus | `sub_queries[]` |
-| `arxiv_retriever` | `"arxiv"` in sources | `arxiv_api` (parallel per sub-query) | Haiku | `retrieved_papers[]` |
-| `pubmed_retriever` | `"pubmed"` in sources | `pubmed_api` (parallel per sub-query) | Haiku | `retrieved_papers[]` |
-| `citation_traverser` | `enable_citation_traversal=True` | `semantic_scholar` | Haiku | Extended `retrieved_papers[]` |
-| `extractor` | After retrieval | `papers_with_code` | Haiku | `extracted_claims[]` |
-| `conflict_detector` | After extraction | None (LLM reasoning) | Sonnet | `conflicts[]`, `consensus_scores{}` |
-| `synthesizer` | Guardrails pass | None (synthesis only) | Opus | `final_review`, `research_gaps[]` |
 
 ---
 
@@ -343,52 +331,18 @@ Failing outputs re-route to the supervisor for retry. After 2 failures the run e
 
 ---
 
-## Model Selection Strategy
+## Model Selection
 
-| Task | Model | Reason |
-|---|---|---|
-| Sub-query decomposition | `claude-opus-4-8` | High-reasoning decomposition, sets quality ceiling for entire run |
-| ArXiv / PubMed retrieval routing | `claude-haiku-4-5-20251001` | Fast classification of query → API params |
-| Claim extraction | `claude-haiku-4-5-20251001` | Structured JSON output from paper text, high volume |
-| Guardrails reflection | `claude-sonnet-4-6` | Nuanced hallucination and fidelity detection |
-| Conflict detection | `claude-sonnet-4-6` | Cross-paper reasoning requires more than Haiku |
-| Final synthesis | `claude-opus-4-8` | Multi-paper synthesis, long-form structured output |
-
----
-
-## Evaluation
-
-Run the LLM-as-judge evaluation suite against included benchmark cases:
-
-```bash
-python -m src.evaluation.judge \
-  --suite tests/evaluation/benchmarks/test_cases.json
-```
-
-### Benchmark Topics
-- BERT vs GPT pretraining methodology conflicts (CS/NLP)
-- mRNA vaccine efficacy across age cohorts (Biomedical)
-- Transformer attention scaling laws (CS/ML)
-
-### Target Thresholds
-
-| Metric | Target |
+| Task | Model |
 |---|---|
-| Retrieval precision@10 | ≥ 80% |
-| Conflict recall (vs human-labeled) | ≥ 75% |
-| Review factual grounding | ≥ 85% |
-| End-to-end latency p95 | ≤ 90s |
-| Token cost per review (30 papers) | ≤ $0.50 |
-| Max turn termination coverage | 100% |
+| Sub-query decomposition | `nvidia/llama-3.3-nemotron-super-49b-v1.5` |
+| Retrieval routing | `nvidia/nemotron-3-nano-30b-a3b` |
+| Claim extraction | `nvidia/nemotron-3-nano-30b-a3b` |
+| Guardrails reflection | `nvidia/llama-3.3-nemotron-super-49b-v1.5` |
+| Conflict detection | `nvidia/llama-3.3-nemotron-super-49b-v1.5` |
+| Final synthesis | `nvidia/llama-3.3-nemotron-super-49b-v1.5` |
 
----
-
-## Testing
-
-```bash
-pytest tests/unit/ -v           # State, decomposer, extractor, conflict detector, router
-pytest tests/integration/ -v    # Full graph run with mocked APIs and LLM responses
-```
+All models accessed via [OpenRouter](https://openrouter.ai) using the OpenAI-compatible API.
 
 ---
 
@@ -398,54 +352,26 @@ All settings read from `.env` via `pydantic-settings`:
 
 | Variable | Default | Description |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | — | Anthropic API key (required) |
-| `OPENAI_API_KEY` | — | OpenAI key for embeddings (required) |
-| `DECOMPOSER_MODEL` | `claude-opus-4-8` | Model for sub-query decomposition |
-| `RETRIEVER_MODEL` | `claude-haiku-4-5-20251001` | Model for retrieval routing |
-| `EXTRACTOR_MODEL` | `claude-haiku-4-5-20251001` | Model for claim extraction |
-| `CONFLICT_MODEL` | `claude-sonnet-4-6` | Model for conflict detection |
-| `SYNTHESIS_MODEL` | `claude-opus-4-8` | Model for final review generation |
-| `GUARDRAILS_MODEL` | `claude-sonnet-4-6` | Model for reflection scoring |
-| `EMBEDDING_MODEL` | `text-embedding-3-small` | Embedding model |
-| `EMBEDDING_DIM` | `1536` | Embedding dimension |
+| `OPENROUTER_API_KEY` | — | OpenRouter API key (required) |
+| `OPENAI_API_KEY` | — | OpenAI key for embeddings (optional) |
+| `DECOMPOSER_MODEL` | `nvidia/llama-3.3-nemotron-super-49b-v1.5` | Model for decomposition |
+| `EXTRACTOR_MODEL` | `nvidia/nemotron-3-nano-30b-a3b` | Model for claim extraction |
+| `CONFLICT_MODEL` | `nvidia/llama-3.3-nemotron-super-49b-v1.5` | Model for conflict detection |
+| `SYNTHESIS_MODEL` | `nvidia/llama-3.3-nemotron-super-49b-v1.5` | Model for review generation |
+| `GUARDRAILS_MODEL` | `nvidia/llama-3.3-nemotron-super-49b-v1.5` | Model for reflection scoring |
 | `MAX_PAPERS_PER_QUERY` | `10` | Papers fetched per sub-query |
-| `CITATION_HOP_DEPTH` | `1` | How many reference hops to traverse |
 | `MAX_SUPERVISOR_TURNS` | `10` | Hard stop on supervisor routing cycles |
-| `MAX_SUBAGENT_TURNS` | `3` | Hard stop per agent |
-| `SHORT_TERM_MESSAGE_CAP` | `20` | Triggers in-context distillation |
-| `TOOL_CACHE_TTL_SECONDS` | `86400` | Redis cache TTL (24h) |
 | `DATABASE_URL` | localhost | PostgreSQL connection string |
 | `REDIS_URL` | localhost | Redis connection string |
 
 ---
 
-## Development Phases
+## Testing
 
-- [ ] Phase 1: State schema + graph skeleton + decomposer node
-- [ ] Phase 2: ArXiv retriever + pgvector indexing + cosine re-ranking
-- [ ] Phase 3: PubMed retriever + Semantic Scholar citation traversal
-- [ ] Phase 4: Extractor agent + `PaperClaim` triple schema
-- [ ] Phase 5: Conflict detector + credibility weighting + consensus scoring
-- [ ] Phase 6: Guardrails reflection node + self-correction loop
-- [ ] Phase 7: Synthesizer + research gap detection + citation engine
-- [ ] Phase 8: Short/long-term memory sync (pgvector)
-- [ ] Phase 9: FastAPI wrapper + async job queue
-- [ ] Phase 10: Next.js review UI with conflict highlights + consensus badges
-- [ ] Phase 11: Evaluation suite + LLM-as-judge benchmarks
-- [ ] Phase 12: Docker + observability (LangSmith tracing)
-
----
-
-## Anti-Patterns to Avoid
-
-- Never retrieve papers before the decomposer has set `sub_queries` — blind retrieval produces low-precision results
-- Never mutate `state["retrieved_papers"]` or `state["extracted_claims"]` — append only
-- Never call LLM APIs outside of node functions — no top-level inference
-- Never store API keys in state — use env vars via `config.py` only
-- Never skip the guardrails node — all agent outputs route through it
-- Never allow unbounded loops — always check turn counters
-- Never use `time.sleep()` — use `asyncio.sleep()` exclusively
-- Never catch bare `except:` — always catch specific exceptions and log via `structlog`
+```bash
+pytest tests/unit/ -v
+pytest tests/integration/ -v
+```
 
 ---
 

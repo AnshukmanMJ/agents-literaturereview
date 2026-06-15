@@ -59,5 +59,5 @@ def test_citation_coverage() -> None:
 
 
 def test_token_cost_estimation() -> None:
-    cost = estimate_token_cost(1_000_000, 500_000, "claude-sonnet-4-6")
+    cost = estimate_token_cost(1_000_000, 500_000, "nvidia/llama-3.3-nemotron-super-49b-v1.5")
     assert cost > 0

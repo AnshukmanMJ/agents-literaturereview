@@ -8,10 +8,9 @@ version = "0.1.0"
 description = "Multi-agent scientific literature review system with RAG and conflict detection"
 requires-python = ">=3.9"
 dependencies = [
-    "anthropic>=0.40.0",
+    "openai>=1.40.0",
     "langgraph>=0.2.0",
     "langchain-core>=0.3.0",
-    "langchain-anthropic>=0.3.0",
     "langchain-openai>=0.2.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",
@@ -26,6 +25,8 @@ dependencies = [
     "structlog>=24.0.0",
     "tenacity>=9.0.0",
     "numpy>=1.26.0",
+    "pypdf>=4.0.0",
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
@@ -57,3 +58,5 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+
+# Added for PDF extraction in session mode

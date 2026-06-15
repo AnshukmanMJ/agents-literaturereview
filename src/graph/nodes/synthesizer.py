@@ -75,7 +75,7 @@ Write a comprehensive structured literature review."""
                     "content": (
                         f"Based on this review of '{state['query']}' covering "
                         f"{len(state['retrieved_papers'])} papers and {len(state['conflicts'])} conflicts, "
-                        f"list 3–5 specific research gaps as JSON: {{\"gaps\": [\"...\"]}}",
+                        f"list 3-5 specific research gaps as JSON: {{\"gaps\": [\"...\"]}}"
                     ),
                 }
             ],

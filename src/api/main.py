@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.api.routes.health import router as health_router
 from src.api.routes.review import router as review_router
+from src.api.routes.sessions import router as sessions_router
 
 log = structlog.get_logger(__name__)
 
@@ -25,6 +26,7 @@ app.add_middleware(
 
 app.include_router(health_router)
 app.include_router(review_router)
+app.include_router(sessions_router)
 
 
 @app.on_event("startup")

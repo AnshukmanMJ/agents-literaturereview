@@ -83,6 +83,68 @@ class RunMetadataOut(BaseModel):
     duration_seconds: Optional[float]
 
 
+# ── Session schemas ──────────────────────────────────────────────────────────
+
+class CreateSessionRequest(BaseModel):
+    title: str = Field(default="", max_length=200)
+
+
+class SessionSummary(BaseModel):
+    session_id: str
+    title: str
+    created_at: float
+    paper_count: int
+    message_count: int
+    batch_count: int
+
+
+class SessionBatch(BaseModel):
+    batch_id: str
+    uploaded_at: float
+    paper_ids: List[str]
+
+
+class SessionPaperOut(BaseModel):
+    paper_id: str
+    title: str
+    authors: List[str]
+    year: int
+    source: str
+    url: str
+    abstract: str
+    filename: Optional[str] = None
+    batch_number: int = 0
+
+
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+    timestamp: float
+
+
+class SessionDetail(BaseModel):
+    session_id: str
+    title: str
+    created_at: float
+    batches: List[SessionBatch]
+    papers: List[SessionPaperOut]
+    chat_history: List[ChatMessage]
+
+
+class UploadPapersRequest(BaseModel):
+    arxiv_ids: List[str] = Field(default_factory=list)
+    pubmed_ids: List[str] = Field(default_factory=list)
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=2000)
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    session_id: str
+
+
 class ReviewResultResponse(BaseModel):
     job_id: str
     status: str
