@@ -4,7 +4,8 @@
       "Bash(python3 -m venv .venv)",
       "Bash(.venv/bin/pip install *)",
       "Bash(.venv/bin/pytest *)",
-      "Bash(node_modules/.bin/tsc --noEmit)"
+      "Bash(node_modules/.bin/tsc --noEmit)",
+      "Bash(grep -n \"appMode\\\\|LEGACY\\\\|_ReviewPage\\\\|</div>\\\\s*$\" /Users/anshukman/Downloads/VSCode/Projects/agents_literaturereview/frontend/app/page.tsx)"
     ]
   }
 }
