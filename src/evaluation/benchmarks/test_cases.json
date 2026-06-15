@@ -1,0 +1,29 @@
+[
+  {
+    "query": "What are the methodological differences between BERT and GPT pretraining on downstream NLP tasks?",
+    "domain": "cs.CL",
+    "expected_conflicts": [
+      "BERT uses masked language modeling while GPT uses causal language modeling",
+      "BERT shows bidirectional context encoding vs GPT's unidirectional approach"
+    ],
+    "relevant_paper_ids": []
+  },
+  {
+    "query": "What are conflicting findings on transformer attention mechanisms for long-context understanding?",
+    "domain": "cs.CL",
+    "expected_conflicts": [
+      "Sparse attention vs full attention for long sequences",
+      "Linear attention approximations sacrifice accuracy for speed"
+    ],
+    "relevant_paper_ids": []
+  },
+  {
+    "query": "How do different studies evaluate large language model reasoning capabilities?",
+    "domain": "cs.AI",
+    "expected_conflicts": [
+      "Chain-of-thought vs direct answer prompting differences",
+      "Benchmark contamination concerns across evaluation methods"
+    ],
+    "relevant_paper_ids": []
+  }
+]
