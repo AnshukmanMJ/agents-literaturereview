@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: lit-review-api
+    runtime: python
+    region: oregon
+    plan: free
+    buildCommand: pip install -e .
+    startCommand: uvicorn src.api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: OPENROUTER_API_KEY
+        sync: false        # set in Render dashboard — never committed
+      - key: CORS_ORIGINS
+        sync: false        # set after you know your Vercel URL, e.g. https://yourapp.vercel.app
+      - key: SESSIONS_DIR
+        value: /opt/render/project/sessions
+      - key: PYTHON_VERSION
+        value: 3.11.0
