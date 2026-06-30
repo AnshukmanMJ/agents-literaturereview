@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from pathlib import Path
@@ -14,12 +15,21 @@ log = structlog.get_logger(__name__)
 
 _SESSIONS_DIR = Path(os.environ.get("SESSIONS_DIR", Path.home() / ".lit_review_sessions"))
 
+_SESSION_ID_RE = re.compile(r"^[a-f0-9]{8}$")
+
+
+def _validate_session_id(session_id: str) -> None:
+    """Reject session IDs that could cause path traversal."""
+    if not _SESSION_ID_RE.match(session_id):
+        raise ValueError(f"Invalid session_id: {session_id!r}")
+
 
 def _ensure_dir() -> None:
     _SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _session_path(session_id: str) -> Path:
+    _validate_session_id(session_id)
     return _SESSIONS_DIR / f"{session_id}.json"
 
 

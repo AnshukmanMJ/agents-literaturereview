@@ -93,27 +93,43 @@ async def list_sessions() -> List[SessionSummary]:
 
 @router.get("/{session_id}", response_model=SessionDetail)
 async def get_session(session_id: str) -> SessionDetail:
-    data = store.get_session(session_id)
+    try:
+        data = store.get_session(session_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Session not found")
     if data is None:
-        raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found")
+        raise HTTPException(status_code=404, detail="Session not found")
     return _build_session_detail(data)
 
 
 @router.delete("/{session_id}", status_code=204)
 async def delete_session(session_id: str) -> None:
-    if not store.delete_session(session_id):
-        raise HTTPException(status_code=404, detail=f"Session {session_id!r} not found")
+    try:
+        ok = store.delete_session(session_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if not ok:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+
+_MAX_ARXIV_IDS = 20
+_MAX_PDF_BYTES = 50 * 1024 * 1024  # 50 MB
 
 
 @router.post("/{session_id}/upload/arxiv", response_model=SessionDetail)
 async def upload_arxiv_papers(session_id: str, req: UploadPapersRequest) -> SessionDetail:
     """Fetch papers from ArXiv by ID and add to session."""
-    data = store.get_session(session_id)
+    try:
+        data = store.get_session(session_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Session not found")
     if data is None:
         raise HTTPException(status_code=404, detail="Session not found")
 
     if not req.arxiv_ids:
         raise HTTPException(status_code=422, detail="arxiv_ids must be non-empty")
+    if len(req.arxiv_ids) > _MAX_ARXIV_IDS:
+        raise HTTPException(status_code=422, detail=f"Too many IDs — max {_MAX_ARXIV_IDS} per request")
 
     # Fetch each arxiv ID as a sub-query (ID search)
     results = await asyncio.gather(
@@ -154,7 +170,10 @@ async def upload_pdf_papers(
     files: List[UploadFile] = File(...),
 ) -> SessionDetail:
     """Upload PDF files and add to session."""
-    data = store.get_session(session_id)
+    try:
+        data = store.get_session(session_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Session not found")
     if data is None:
         raise HTTPException(status_code=404, detail="Session not found")
 
@@ -163,6 +182,11 @@ async def upload_pdf_papers(
         if not f.filename or not f.filename.lower().endswith(".pdf"):
             continue
         content = await f.read()
+        if len(content) > _MAX_PDF_BYTES:
+            raise HTTPException(status_code=413, detail=f"{f.filename!r} exceeds 50 MB limit")
+        # Reject files that don't start with the PDF magic bytes
+        if not content.startswith(b"%PDF"):
+            raise HTTPException(status_code=422, detail=f"{f.filename!r} is not a valid PDF")
         paper = pdf_to_paper_dict(content, f.filename)
         papers_to_add.append(paper)
         log.info("session.pdf_uploaded", filename=f.filename, paper_id=paper["paper_id"])
@@ -174,17 +198,28 @@ async def upload_pdf_papers(
     return _build_session_detail(updated)  # type: ignore[arg-type]
 
 
+_ALLOWED_DOMAINS = {
+    "cs.AI", "cs.CL", "cs.CV", "cs.LG", "cs.NE", "cs.RO",
+    "stat.ML", "eess.IV", "math.OC", "q-bio", "physics",
+}
+
+
 @router.post("/{session_id}/upload/query", response_model=SessionDetail)
 async def upload_by_query(
     session_id: str,
-    query: str = Form(...),
+    query: str = Form(..., max_length=500),
     domain: str = Form(default="cs.AI"),
-    max_papers: int = Form(default=5),
+    max_papers: int = Form(default=5, ge=1, le=50),
 ) -> SessionDetail:
     """Search ArXiv by keyword query and add results to session."""
-    data = store.get_session(session_id)
+    try:
+        data = store.get_session(session_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Session not found")
     if data is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    if domain not in _ALLOWED_DOMAINS:
+        raise HTTPException(status_code=422, detail=f"Unknown domain. Choose from: {sorted(_ALLOWED_DOMAINS)}")
 
     papers_batch = await fetch_arxiv_papers(query, domain, max_papers)
     papers_to_add = [
@@ -214,7 +249,10 @@ async def upload_by_query(
 @router.post("/{session_id}/chat", response_model=ChatResponse)
 async def chat_with_session(session_id: str, req: ChatRequest) -> ChatResponse:
     """Ask a question about all papers in this session."""
-    data = store.get_session(session_id)
+    try:
+        data = store.get_session(session_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Session not found")
     if data is None:
         raise HTTPException(status_code=404, detail="Session not found")
 

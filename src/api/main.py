@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +12,9 @@ from src.api.routes.sessions import router as sessions_router
 
 log = structlog.get_logger(__name__)
 
+_raw_origins = os.environ.get("CORS_ORIGINS", "http://localhost:3000")
+_CORS_ORIGINS = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+
 app = FastAPI(
     title="Literature Review Agent API",
     description="Multi-agent system for scientific literature review with RAG and conflict detection",
@@ -18,7 +23,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=_CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
