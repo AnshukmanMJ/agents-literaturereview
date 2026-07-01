@@ -85,3 +85,36 @@ async def fetch_arxiv_papers(
 
     log.info("arxiv_api.fetched", count=len(papers), query=query[:50])
     return papers
+
+
+async def fetch_arxiv_by_ids(arxiv_ids: list[str]) -> list[Paper]:
+    """Fetch specific ArXiv papers by ID using id_list — more reliable than query string."""
+    def _sync_fetch() -> list[dict[str, object]]:
+        client = arxiv.Client()
+        search = arxiv.Search(id_list=arxiv_ids, max_results=len(arxiv_ids))
+        papers = []
+        for result in client.results(search):
+            papers.append({
+                "paper_id": result.entry_id.split("/")[-1],
+                "title": result.title,
+                "abstract": result.summary,
+                "authors": [a.name for a in result.authors[:5]],
+                "year": result.published.year,
+                "source": "arxiv",
+                "url": result.entry_id,
+                "citation_count": 0,
+                "has_code": False,
+                "journal": result.journal_ref or "",
+            })
+        return papers
+
+    try:
+        loop = asyncio.get_event_loop()
+        raw_list = await loop.run_in_executor(None, _sync_fetch)
+    except Exception as exc:
+        log.error("arxiv_api.fetch_by_ids_error", error=str(exc))
+        return []
+
+    papers = [Paper(**p) for p in raw_list]
+    log.info("arxiv_api.fetched_by_ids", count=len(papers), ids=arxiv_ids)
+    return papers

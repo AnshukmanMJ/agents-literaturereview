@@ -1,7 +1,6 @@
 """Session API: upload papers, persist across visits, chat with the collection."""
 from __future__ import annotations
 
-import asyncio
 from typing import List, Optional
 
 import structlog
@@ -20,7 +19,7 @@ from src.api.schemas import (
 )
 from src.session import chat as session_chat
 from src.session import store
-from src.tools.arxiv_api import fetch_arxiv_papers
+from src.tools.arxiv_api import fetch_arxiv_by_ids, fetch_arxiv_papers
 from src.tools.pdf_extractor import pdf_to_paper_dict
 
 log = structlog.get_logger(__name__)
@@ -131,31 +130,31 @@ async def upload_arxiv_papers(session_id: str, req: UploadPapersRequest) -> Sess
     if len(req.arxiv_ids) > _MAX_ARXIV_IDS:
         raise HTTPException(status_code=422, detail=f"Too many IDs — max {_MAX_ARXIV_IDS} per request")
 
-    # Fetch each arxiv ID as a sub-query (ID search)
-    results = await asyncio.gather(
-        *[fetch_arxiv_papers(f"id:{aid}", "cs.AI", 1) for aid in req.arxiv_ids],
-        return_exceptions=True,
-    )
+    try:
+        fetched = await fetch_arxiv_by_ids(req.arxiv_ids)
+    except Exception as exc:
+        log.error("session.arxiv_fetch_error", error=str(exc))
+        fetched = []
 
-    papers_to_add = []
-    for batch in results:
-        if isinstance(batch, Exception):
-            log.error("session.arxiv_fetch_error", error=str(batch))
-            continue
-        for paper in batch:
-            papers_to_add.append({
-                "paper_id": paper.paper_id,
-                "title": paper.title,
-                "abstract": paper.abstract,
-                "full_text": paper.abstract,  # ArXiv provides abstract only
-                "authors": paper.authors,
-                "year": paper.year,
-                "source": paper.source,
-                "url": paper.url,
-                "citation_count": paper.citation_count,
-                "has_code": paper.has_code,
-                "journal": paper.journal,
-            })
+    papers_to_add = [
+        {
+            "paper_id": paper.paper_id,
+            "title": paper.title,
+            "abstract": paper.abstract,
+            "full_text": paper.abstract,
+            "authors": paper.authors,
+            "year": paper.year,
+            "source": paper.source,
+            "url": paper.url,
+            "citation_count": paper.citation_count,
+            "has_code": paper.has_code,
+            "journal": paper.journal,
+        }
+        for paper in fetched
+    ]
+
+    if not papers_to_add:
+        raise HTTPException(status_code=404, detail=f"No papers found for IDs: {req.arxiv_ids}")
 
     if papers_to_add:
         store.add_papers_to_session(session_id, papers_to_add)
