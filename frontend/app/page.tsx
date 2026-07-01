@@ -258,6 +258,8 @@ function SessionsTab() {
   const [loadingSession, setLoadingSession] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [backendDown, setBackendDown] = useState(false);
 
   // Upload state
   const [arxivQuery, setArxivQuery] = useState("");
@@ -271,6 +273,7 @@ function SessionsTab() {
   // Chat state
   const [question, setQuestion] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   // Paper view state
@@ -279,8 +282,15 @@ function SessionsTab() {
   const loadSessions = useCallback(async () => {
     try {
       const res = await fetch(`${API_BASE}/session`);
-      if (res.ok) setSessions(await res.json());
-    } catch { /* ignore */ }
+      if (res.ok) {
+        setSessions(await res.json());
+        setBackendDown(false);
+      } else {
+        setBackendDown(true);
+      }
+    } catch {
+      setBackendDown(true);
+    }
   }, []);
 
   useEffect(() => { loadSessions(); }, [loadSessions]);
@@ -294,13 +304,17 @@ function SessionsTab() {
     try {
       const res = await fetch(`${API_BASE}/session/${id}`);
       if (res.ok) setActiveSession(await res.json());
-    } catch { /* ignore */ }
+      else setCreateError("Could not load session.");
+    } catch {
+      setCreateError("Cannot reach backend. Is the server running?");
+    }
     setLoadingSession(false);
   }
 
   async function createSession() {
     if (!newTitle.trim()) return;
     setCreating(true);
+    setCreateError(null);
     try {
       const res = await fetch(`${API_BASE}/session`, {
         method: "POST",
@@ -311,9 +325,15 @@ function SessionsTab() {
         const session: SessionDetail = await res.json();
         setActiveSession(session);
         setNewTitle("");
+        setBackendDown(false);
         await loadSessions();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setCreateError(err.detail ?? `Server error ${res.status}`);
       }
-    } catch { /* ignore */ }
+    } catch {
+      setCreateError(`Cannot reach backend at ${API_BASE}. Check server is running.`);
+    }
     setCreating(false);
   }
 
@@ -380,6 +400,7 @@ function SessionsTab() {
       chat_history: [...prev.chat_history, { role: "user" as const, content: q, timestamp: Date.now() / 1000 }],
     } : prev);
 
+    setChatError(null);
     try {
       const res = await fetch(`${API_BASE}/session/${activeSession.session_id}/chat`, {
         method: "POST",
@@ -396,8 +417,13 @@ function SessionsTab() {
           ],
         } : prev);
         await loadSessions();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setChatError(err.detail ?? `Server error ${res.status}`);
       }
-    } catch { /* ignore */ }
+    } catch {
+      setChatError(`Cannot reach backend at ${API_BASE}.`);
+    }
     setChatLoading(false);
   }
 
@@ -414,6 +440,13 @@ function SessionsTab() {
     return (
       <div className="space-y-8">
         <SectionLabel>Sessions · persistent paper conversations</SectionLabel>
+
+        {/* Backend down banner */}
+        {backendDown && (
+          <div className="bg-[#f8717118] border border-[#f8717166] rounded-lg px-4 py-3 text-[12px] mono text-[#f87171]">
+            Cannot reach backend at <span className="font-bold">{API_BASE}</span>. Make sure the server is running.
+          </div>
+        )}
 
         {/* Create new */}
         <div className="bg-[#0f0f0f] border border-[#1e1e1e] rounded-lg p-5">
@@ -435,6 +468,9 @@ function SessionsTab() {
               {creating ? "creating…" : "create →"}
             </button>
           </div>
+          {createError && (
+            <p className="mt-2 text-[11px] mono text-[#f87171]">{createError}</p>
+          )}
         </div>
 
         {/* Session list */}
@@ -750,7 +786,12 @@ function SessionsTab() {
                 {chatLoading ? "…" : "→"}
               </button>
             </div>
-            <p className="text-[9px] mono text-[#333] mt-1.5">Enter to send · Shift+Enter for newline · context persists across visits</p>
+            {chatError && (
+              <p className="text-[11px] mono text-[#f87171] mt-1.5">{chatError}</p>
+            )}
+            {!chatError && (
+              <p className="text-[9px] mono text-[#333] mt-1.5">Enter to send · Shift+Enter for newline · context persists across visits</p>
+            )}
           </div>
         </div>
       </div>
