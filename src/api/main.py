@@ -12,8 +12,12 @@ from src.api.routes.sessions import router as sessions_router
 
 log = structlog.get_logger(__name__)
 
-_raw_origins = os.environ.get("CORS_ORIGINS", "http://localhost:3000")
-_CORS_ORIGINS = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+_DEFAULT_ORIGINS = [
+    "http://localhost:3000",
+    "https://lit-review-agent-ui.vercel.app",
+]
+_raw_origins = os.environ.get("CORS_ORIGINS", "")
+_CORS_ORIGINS = [o.strip() for o in _raw_origins.split(",") if o.strip()] or _DEFAULT_ORIGINS
 
 app = FastAPI(
     title="Literature Review Agent API",
@@ -32,6 +36,11 @@ app.add_middleware(
 app.include_router(health_router)
 app.include_router(review_router)
 app.include_router(sessions_router)
+
+
+@app.get("/", include_in_schema=False)
+async def root() -> dict:
+    return {"status": "ok", "docs": "/docs", "health": "/health"}
 
 
 @app.on_event("startup")
