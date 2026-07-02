@@ -256,12 +256,14 @@ function SessionsTab() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSession, setActiveSession] = useState<SessionDetail | null>(null);
   const [loadingSession, setLoadingSession] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [backendDown, setBackendDown] = useState(false);
 
   // Upload state
+  const [arxivIds, setArxivIds] = useState("");
   const [arxivQuery, setArxivQuery] = useState("");
   const [arxivDomain, setArxivDomain] = useState("cs.AI");
   const [arxivMax, setArxivMax] = useState(5);
@@ -301,12 +303,13 @@ function SessionsTab() {
 
   async function openSession(id: string) {
     setLoadingSession(true);
+    setLoadError(null);
     try {
       const res = await fetch(`${API_BASE}/session/${id}`);
       if (res.ok) setActiveSession(await res.json());
-      else setCreateError("Could not load session.");
+      else setLoadError("Could not load session.");
     } catch {
-      setCreateError("Cannot reach backend. Is the server running?");
+      setLoadError("Cannot reach backend. Is the server running?");
     }
     setLoadingSession(false);
   }
@@ -427,8 +430,39 @@ function SessionsTab() {
     setChatLoading(false);
   }
 
+  async function uploadByIds() {
+    if (!activeSession || !arxivIds.trim()) return;
+    const ids = arxivIds
+      .split(/[\n,]+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+    if (ids.length === 0) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const res = await fetch(`${API_BASE}/session/${activeSession.session_id}/upload/arxiv`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ arxiv_ids: ids }),
+      });
+      if (res.ok) {
+        setActiveSession(await res.json());
+        setArxivIds("");
+        await loadSessions();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setUploadError(err.detail ?? "Upload failed");
+      }
+    } catch (e: unknown) {
+      setUploadError(e instanceof Error ? e.message : "Upload failed");
+    }
+    setUploading(false);
+  }
+
   async function deleteSession(id: string) {
-    await fetch(`${API_BASE}/session/${id}`, { method: "DELETE" });
+    try {
+      await fetch(`${API_BASE}/session/${id}`, { method: "DELETE" });
+    } catch { /* best-effort */ }
     if (activeSession?.session_id === id) setActiveSession(null);
     await loadSessions();
   }
@@ -512,6 +546,9 @@ function SessionsTab() {
           </div>
         )}
         {loadingSession && <p className="text-[11px] mono text-[#444] animate-pulse">Loading session…</p>}
+        {loadError && (
+          <p className="text-[11px] mono text-[#f87171]">{loadError}</p>
+        )}
       </div>
     );
   }
@@ -577,6 +614,26 @@ function SessionsTab() {
                 {uploading ? "uploading…" : "drag & drop PDFs or click to browse"}
               </p>
               <p className="text-[10px] text-[#333] mt-1">Multiple files supported</p>
+            </div>
+
+            {/* ArXiv by ID */}
+            <div className="space-y-2">
+              <p className="text-[10px] mono text-[#333] uppercase tracking-wider">or by ArXiv ID</p>
+              <textarea
+                className="w-full bg-[#0a0a0a] border border-[#1e1e1e] rounded px-3 py-2 text-[#ddd] text-[12px] resize-none focus:outline-none focus:border-[#22d3ee] transition-colors"
+                rows={2}
+                placeholder={"e.g. 1706.03762, 2303.08774\n(comma or newline separated)"}
+                value={arxivIds}
+                onChange={e => setArxivIds(e.target.value)}
+              />
+              <button
+                onClick={uploadByIds}
+                disabled={uploading || !arxivIds.trim()}
+                className="w-full py-2 rounded text-[11px] mono transition-all disabled:opacity-40"
+                style={{ background: "#22d3ee10", border: "1px solid #22d3ee33", color: "#22d3ee" }}
+              >
+                {uploading ? "fetching…" : "fetch by ID →"}
+              </button>
             </div>
 
             {/* ArXiv query */}

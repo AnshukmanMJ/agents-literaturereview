@@ -64,7 +64,7 @@ async def fetch_arxiv_papers(
         return papers
 
     try:
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         raw_list = await loop.run_in_executor(None, _sync_fetch)
     except Exception as exc:
         log.error("arxiv_api.fetch_error", error=str(exc))
@@ -109,7 +109,7 @@ async def fetch_arxiv_by_ids(arxiv_ids: list[str]) -> list[Paper]:
         return papers
 
     try:
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         raw_list = await loop.run_in_executor(None, _sync_fetch)
     except Exception as exc:
         log.error("arxiv_api.fetch_by_ids_error", error=str(exc))

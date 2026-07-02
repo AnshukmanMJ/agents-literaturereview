@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -45,8 +46,20 @@ def _load_raw(session_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _save_raw(session_id: str, data: Dict[str, Any]) -> None:
+    """Write atomically via a temp file + rename to prevent partial writes."""
     _ensure_dir()
-    _session_path(session_id).write_text(json.dumps(data, indent=2, default=str))
+    target = _session_path(session_id)
+    fd, tmp_path = tempfile.mkstemp(dir=_SESSIONS_DIR, suffix=".json.tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(data, indent=2, default=str))
+        os.replace(tmp_path, target)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
 
 
 # ── Public API ───────────────────────────────────────────────────────────────
@@ -74,6 +87,8 @@ def list_sessions() -> List[Dict[str, Any]]:
     _ensure_dir()
     sessions = []
     for p in sorted(_SESSIONS_DIR.glob("*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
+        if not _SESSION_ID_RE.match(p.stem):
+            continue
         try:
             data = json.loads(p.read_text())
             sessions.append({

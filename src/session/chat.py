@@ -51,7 +51,7 @@ def _build_history_messages(history: List[Dict[str, Any]]) -> List[Dict[str, str
 async def answer_question(session_id: str, question: str) -> str:
     session = store.get_session(session_id)
     if session is None:
-        return "Session not found."
+        raise ValueError("Session not found")
 
     papers = list(session.get("papers", {}).values())
     batches = session.get("batches", [])
@@ -71,19 +71,16 @@ async def answer_question(session_id: str, question: str) -> str:
     messages.extend(history_messages)
     messages.append({"role": "user", "content": question})
 
-    try:
-        answer = await chat(
-            model=settings.synthesis_model,
-            system=_SYSTEM,
-            messages=messages,
-            max_tokens=2048,
-            temperature=0.3,
-        )
-    except Exception as exc:
-        log.error("session.chat_error", session_id=session_id, error=str(exc))
-        answer = f"Error generating response: {exc}"
+    # Let exceptions propagate — route handler converts them to HTTP 503
+    answer = await chat(
+        model=settings.synthesis_model,
+        system=_SYSTEM,
+        messages=messages,
+        max_tokens=2048,
+        temperature=0.3,
+    )
 
-    # Persist both turns
+    # Only persist after a successful LLM response
     store.append_chat_message(session_id, "user", question)
     store.append_chat_message(session_id, "assistant", answer)
 

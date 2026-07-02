@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import re
 from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+_ARXIV_ID_RE = re.compile(r"^\d{4}\.\d{4,5}(v\d+)?$|^[a-zA-Z.-]+/\d{7}$")
 
 
 class ReviewRequest(BaseModel):
@@ -134,6 +137,25 @@ class SessionDetail(BaseModel):
 class UploadPapersRequest(BaseModel):
     arxiv_ids: List[str] = Field(default_factory=list)
     pubmed_ids: List[str] = Field(default_factory=list)
+
+    @field_validator("arxiv_ids", mode="before")
+    @classmethod
+    def validate_arxiv_ids(cls, v: object) -> List[str]:
+        if not isinstance(v, list):
+            raise ValueError("arxiv_ids must be a list")
+        result = []
+        for raw in v:
+            aid = str(raw).strip()
+            if not aid:
+                continue
+            # Strip version suffix before validating to allow "2301.00001v2"
+            if not _ARXIV_ID_RE.match(aid):
+                raise ValueError(
+                    f"Invalid ArXiv ID {aid!r}. "
+                    "Expected format: '2301.00001', '2301.00001v2', or 'cs/0701013'."
+                )
+            result.append(aid)
+        return result
 
 
 class ChatRequest(BaseModel):
