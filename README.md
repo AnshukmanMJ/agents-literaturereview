@@ -204,7 +204,7 @@ lit_review_agent/
 ### 1 — Clone and install
 
 ```bash
-git clone https://github.com/<your-handle>/agents-literaturereview.git
+git clone https://github.com/AnshukmanMJ/agents-literaturereview.git
 cd agents-literaturereview
 
 python -m venv .venv && source .venv/bin/activate
