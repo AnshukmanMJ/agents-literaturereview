@@ -10,9 +10,19 @@ log = structlog.get_logger(__name__)
 _BASE = "https://api.semanticscholar.org/graph/v1"
 
 
-async def fetch_citations(paper_id: str, hop_depth: int = 1) -> list[Paper]:
-    clean_id = paper_id.replace("pmid:", "")
-    url = f"{_BASE}/paper/{clean_id}/citations"
+async def fetch_references(paper_id: str, hop_depth: int = 1) -> list[Paper]:
+    # Map source-prefixed IDs to Semantic Scholar's expected format.
+    if paper_id.startswith("pmid:"):
+        clean_id = "PMID:" + paper_id[5:]
+    elif paper_id.startswith("arxiv:"):
+        clean_id = "arXiv:" + paper_id[6:]
+    elif paper_id.startswith("ss:"):
+        clean_id = paper_id[3:]
+    else:
+        clean_id = paper_id
+    # /references returns the paper's own reference list; each item has "citedPaper".
+    # /citations (the former endpoint) returns papers that cite this paper and uses "citingPaper".
+    url = f"{_BASE}/paper/{clean_id}/references"
 
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:

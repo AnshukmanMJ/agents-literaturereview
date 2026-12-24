@@ -5,7 +5,7 @@ import structlog
 
 from src.config import settings
 from src.graph.state import Paper, ReviewAgentState
-from src.tools.semantic_scholar import fetch_citations
+from src.tools.semantic_scholar import fetch_references
 
 log = structlog.get_logger(__name__)
 
@@ -22,7 +22,7 @@ async def citation_traverser_node(state: ReviewAgentState) -> dict[str, object]:
 
     results = await asyncio.gather(
         *[
-            fetch_citations(p.paper_id, settings.citation_hop_depth)
+            fetch_references(p.paper_id, settings.citation_hop_depth)
             for p in state["retrieved_papers"][:10]
         ],
         return_exceptions=True,

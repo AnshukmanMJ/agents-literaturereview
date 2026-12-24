@@ -247,6 +247,19 @@ cd frontend && npm install && npm run dev
 
 ---
 
+## Agent Skill
+
+[`skills/literature-conflict-review`](skills/literature-conflict-review/SKILL.md) is a lightweight version of this workflow for Claude Code and other agents that support `SKILL.md`. It needs Python 3.9+ and no API keys, database or server.
+
+```bash
+mkdir -p ~/.claude/skills
+cp -r skills/literature-conflict-review ~/.claude/skills/
+```
+
+Then ask your agent something like: *"Where do studies disagree on vitamin D and fracture risk?"*
+
+---
+
 ## API Reference
 
 ### Submit a review job
@@ -377,4 +390,4 @@ pytest tests/integration/ -v
 
 ## License
 
-MIT
+[MIT](LICENSE)
