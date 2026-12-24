@@ -21,6 +21,8 @@ EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 ATOM = "{http://www.w3.org/2005/Atom}"
 # arXiv asks for 3 s between calls; NCBI allows 3 calls per second without a key.
 DELAY = {"arxiv": 3.0, "pubmed": 0.4}
+# arXiv needs a field prefix; plain terms can hit any subject area.
+_ARXIV_FIELD = re.compile(r"\b(?:abs|ti|au|all|id|cat|co|rn|jr):", re.IGNORECASE)
 
 
 def fetch(url: str, params: dict[str, object], delay: float) -> bytes:
@@ -100,6 +102,12 @@ def parse_pubmed(xml: bytes) -> list[dict]:
 def search(source: str, query: str, limit: int) -> list[dict]:
     delay = DELAY[source]
     if source == "arxiv":
+        if not _ARXIV_FIELD.search(query):
+            print(
+                f"WARNING: arXiv query {query!r} has no field prefix "
+                "(abs:, ti:, all:, etc.) — unqualified terms can return unrelated results.",
+                file=sys.stderr,
+            )
         params = {"search_query": query, "max_results": limit, "sortBy": "relevance"}
         return parse_arxiv(fetch(ARXIV, params, delay))
     params = {"db": "pubmed", "term": query, "retmax": limit, "retmode": "json", "sort": "relevance"}
@@ -115,17 +123,24 @@ def merge(existing: list[dict], new: list[dict], query: str) -> int:
     def title_key(paper: dict) -> str:
         return re.sub(r"\W+", "", paper["title"].lower())
 
-    by_key = {p["id"]: p for p in existing} | {title_key(p): p for p in existing}
+    by_key: dict[str, dict] = {p["id"]: p for p in existing}
+    for p in existing:
+        tk = title_key(p)
+        if tk:  # empty title_key would cause unrelated papers to collide
+            by_key.setdefault(tk, p)
     added = 0
     for paper in new:
-        known = by_key.get(paper["id"]) or by_key.get(title_key(paper))
+        tk = title_key(paper)
+        known = by_key.get(paper["id"]) or (by_key.get(tk) if tk else None)
         if known:
             if query not in known["queries"]:
                 known["queries"].append(query)
             continue
         paper["queries"] = [query]
         existing.append(paper)
-        by_key[paper["id"]] = by_key[title_key(paper)] = paper
+        by_key[paper["id"]] = paper
+        if tk:
+            by_key[tk] = paper
         added += 1
     return added
 

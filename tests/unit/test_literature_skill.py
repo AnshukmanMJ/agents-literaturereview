@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import unittest.mock
 from pathlib import Path
 
 import pytest
@@ -51,6 +52,24 @@ def test_merge_dedupes_by_title_across_sources():
     twin = {**papers.parse_arxiv(ARXIV)[0], "id": "pmid:5", "title": "Attention is all you need."}
     assert papers.merge(store, [twin], "q2") == 0
     assert store[0]["queries"] == ["q1", "q2"]
+
+
+def test_merge_empty_title_does_not_falsely_deduplicate():
+    # Bug: empty title_key ("") collides across all untitled papers, so the second
+    # untitled paper was silently dropped instead of being added as a new entry.
+    store = []
+    papers.merge(store, [{"id": "pmid:1", "title": ""}], "q1")
+    added = papers.merge(store, [{"id": "pmid:2", "title": ""}], "q2")
+    assert added == 1 and len(store) == 2
+
+
+def test_arxiv_plain_query_warns_on_stderr(capsys):
+    # Bug: a query without a field prefix (abs:, ti:, etc.) can return completely
+    # unrelated arXiv papers with no indication anything is wrong.
+    empty_feed = b'<feed xmlns="http://www.w3.org/2005/Atom"></feed>'
+    with unittest.mock.patch.object(papers, "fetch", return_value=empty_feed):
+        papers.search("arxiv", "vitamin D fracture risk", 5)
+    assert "WARNING" in capsys.readouterr().err
 
 
 def test_pairs_cover_late_papers_and_rank_disagreement_first():
