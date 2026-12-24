@@ -72,6 +72,40 @@ def test_arxiv_plain_query_warns_on_stderr(capsys):
     assert "WARNING" in capsys.readouterr().err
 
 
+def test_fetch_rejects_disallowed_host():
+    with pytest.raises(ValueError, match="not in allowlist"):
+        papers.fetch("https://evil.example.com/api", {}, 0)
+
+
+def test_fetch_raises_on_oversized_response():
+    big = b"x" * (papers.MAX_RESPONSE_BYTES + 1)
+    with unittest.mock.patch("urllib.request.urlopen") as mock_open:
+        mock_response = unittest.mock.MagicMock()
+        mock_response.__enter__ = lambda s: s
+        mock_response.__exit__ = unittest.mock.MagicMock(return_value=False)
+        mock_response.read.return_value = big
+        mock_open.return_value = mock_response
+        with pytest.raises(ValueError, match="exceeded"):
+            papers.fetch(papers.ARXIV, {}, 0)
+
+
+def test_squash_strips_control_characters():
+    assert papers.squash("hello\x00\x1b[31mworld") == "helloworld"
+
+
+def test_abstract_capped_at_max_chars():
+    long_summary = "A" * (papers.MAX_ABSTRACT_CHARS + 500)
+    xml = (
+        b'<feed xmlns="http://www.w3.org/2005/Atom">'
+        b'<entry><id>http://arxiv.org/abs/1706.03762</id>'
+        b'<published>2017-01-01T00:00:00Z</published>'
+        b'<title>Test</title><summary>' + long_summary.encode() + b'</summary>'
+        b'<author><name>A</name></author></entry></feed>'
+    )
+    (p,) = papers.parse_arxiv(xml)
+    assert len(p["abstract"]) <= papers.MAX_ABSTRACT_CHARS
+
+
 def test_pairs_cover_late_papers_and_rank_disagreement_first():
     # The original app compared only the first 20 combinations, so late papers were never reached.
     claims = [claim(f"c{i}", f"p{i}") for i in range(30)]

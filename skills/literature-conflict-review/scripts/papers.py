@@ -23,9 +23,18 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 DELAY = {"arxiv": 3.0, "pubmed": 0.4}
 # arXiv needs a field prefix; plain terms can hit any subject area.
 _ARXIV_FIELD = re.compile(r"\b(?:abs|ti|au|all|id|cat|co|rn|jr):", re.IGNORECASE)
+# Only these two hosts are ever contacted.
+_ALLOWED_HOSTS = frozenset({"export.arxiv.org", "eutils.ncbi.nlm.nih.gov"})
+# Caps to prevent memory exhaustion from an unexpectedly large API response.
+MAX_RESPONSE_BYTES = 10 * 1024 * 1024  # 10 MB
+# Cap per-abstract length to limit prompt-injection surface from paper text.
+MAX_ABSTRACT_CHARS = 4_000
 
 
 def fetch(url: str, params: dict[str, object], delay: float) -> bytes:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.hostname not in _ALLOWED_HOSTS:
+        raise ValueError(f"fetch: host {parsed.hostname!r} not in allowlist")
     request = urllib.request.Request(
         f"{url}?{urllib.parse.urlencode(params)}",
         headers={"User-Agent": "literature-conflict-review/1.0"},
@@ -34,7 +43,13 @@ def fetch(url: str, params: dict[str, object], delay: float) -> bytes:
         time.sleep(delay * (2**attempt))
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
-                return response.read()
+                data = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(data) > MAX_RESPONSE_BYTES:
+                    raise ValueError(
+                        f"Response from {parsed.hostname} exceeded "
+                        f"{MAX_RESPONSE_BYTES // 1_048_576} MB limit"
+                    )
+                return data
         except urllib.error.HTTPError as exc:
             if exc.code not in (429, 500, 502, 503) or attempt == 2:
                 raise
@@ -45,7 +60,11 @@ def fetch(url: str, params: dict[str, object], delay: float) -> bytes:
 
 
 def squash(text: str | None) -> str:
-    return re.sub(r"\s+", " ", text or "").strip()
+    # Strip ANSI CSI escape sequences (e.g. \x1b[31m) before individual control chars.
+    text = re.sub(r"\x1b\[[^@-~]*[@-~]", "", text or "")
+    # Strip remaining C0/C1 control characters that could affect terminal or LLM output.
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]", "", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def parse_arxiv(xml: bytes) -> list[dict]:
@@ -62,7 +81,7 @@ def parse_arxiv(xml: bytes) -> list[dict]:
             "year": int(entry.findtext(f"{ATOM}published", "0")[:4] or 0) or None,
             "venue": "arXiv",
             "url": f"https://arxiv.org/abs/{arxiv_id}",
-            "abstract": squash(entry.findtext(f"{ATOM}summary")),
+            "abstract": squash(entry.findtext(f"{ATOM}summary"))[:MAX_ABSTRACT_CHARS],
         })
     return papers
 
@@ -94,7 +113,7 @@ def parse_pubmed(xml: bytes) -> list[dict]:
             "year": int(year.group()) if year else None,
             "venue": squash(body.findtext("Journal/Title")),
             "url": f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/",
-            "abstract": " ".join(sections),
+            "abstract": " ".join(sections)[:MAX_ABSTRACT_CHARS],
         })
     return papers
 
